@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 const initialForm = {
-  customerReference: "",
-  originCity: "",
-  originAddressLine: "",
-  destinationCity: "",
-  destinationAddressLine: ""
+  vehicleId: "",
+  workOrderTypeId: "",
+  items: [{ sparePartId: "", quantity: 1 }]
 };
 
 async function httpJson(url, options) {
@@ -30,7 +28,10 @@ async function httpJson(url, options) {
 }
 
 export default function App() {
-  const [orders, setOrders] = useState([]);
+  const [workOrders, setWorkOrders] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
+  const [workOrderTypes, setWorkOrderTypes] = useState([]);
+  const [spareParts, setSpareParts] = useState([]);
   const [form, setForm] = useState(initialForm);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -41,15 +42,17 @@ export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem("access_token"));
 
   const canSubmit = useMemo(() => {
-    return Object.values(form).every((v) => String(v).trim().length > 0);
+    if (!form.vehicleId || !form.workOrderTypeId) return false;
+    if (!Array.isArray(form.items) || form.items.length === 0) return false;
+    return form.items.every((i) => i.sparePartId && Number(i.quantity) > 0);
   }, [form]);
 
-  async function loadOrders() {
+  async function loadWorkOrders() {
     setLoading(true);
     setError(null);
     try {
-      const data = await httpJson("/api/orders");
-      setOrders(data);
+      const data = await httpJson("/api/work-orders");
+      setWorkOrders(data);
     } catch (e) {
       setError(e?.message ?? String(e));
     } finally {
@@ -57,16 +60,36 @@ export default function App() {
     }
   }
 
-  async function createOrder(e) {
+  async function loadCatalog() {
+    setLoading(true);
+    setError(null);
+    try {
+      const [v, t, p] = await Promise.all([
+        httpJson("/api/catalog/vehicles"),
+        httpJson("/api/catalog/work-order-types"),
+        httpJson("/api/catalog/spare-parts")
+      ]);
+      setVehicles(v);
+      setWorkOrderTypes(t);
+      setSpareParts(p);
+    } catch (e) {
+      setError(e?.message ?? String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function createWorkOrder(e) {
     e.preventDefault();
     if (!canSubmit) return;
 
     setLoading(true);
     setError(null);
     try {
-      await httpJson("/api/orders", { method: "POST", body: JSON.stringify(form) });
+      await httpJson("/api/work-orders", { method: "POST", body: JSON.stringify(form) });
       setForm(initialForm);
-      await loadOrders();
+      await loadWorkOrders();
+      await loadCatalog();
     } catch (e) {
       setError(e?.message ?? String(e));
     } finally {
@@ -75,15 +98,17 @@ export default function App() {
   }
 
   useEffect(() => {
-    loadOrders();
-  }, []);
+    if (!token) return;
+    loadCatalog();
+    loadWorkOrders();
+  }, [token]);
 
   return (
     <div style={{ maxWidth: 980, margin: "40px auto", fontFamily: "system-ui, sans-serif" }}>
-      <h1>Órdenes de Transporte</h1>
+      <h1>Órdenes de Trabajo</h1>
 
       <p style={{ color: "#555" }}>
-        Demo React (adaptador UI) consumiendo <code>/api/orders</code>.
+        Demo React (adaptador UI) consumiendo <code>/api/work-orders</code>.
       </p>
 
       <section style={{ marginTop: 16 }}>
@@ -116,7 +141,8 @@ export default function App() {
                   });
                   localStorage.setItem("access_token", result.accessToken);
                   setToken(result.accessToken);
-                  await loadOrders();
+                  await loadCatalog();
+                  await loadWorkOrders();
                 } catch (e) {
                   setError(e?.message ?? String(e));
                 } finally {
@@ -153,79 +179,125 @@ export default function App() {
       ) : null}
 
       <section style={{ marginTop: 24 }}>
-        <h2>Crear orden</h2>
-        <form onSubmit={createOrder} style={{ display: "grid", gap: 12 }}>
+        <h2>Crear OT</h2>
+        <form onSubmit={createWorkOrder} style={{ display: "grid", gap: 12 }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <Field
-              label="Referencia cliente"
-              value={form.customerReference}
-              onChange={(v) => setForm((p) => ({ ...p, customerReference: v }))}
+            <Select
+              label="Vehículo"
+              value={form.vehicleId}
+              onChange={(v) => setForm((p) => ({ ...p, vehicleId: v }))}
+              options={vehicles.map((v) => ({
+                value: v.id,
+                label: `${v.plate}${v.active ? "" : " (inactivo)"}`
+              }))}
             />
-            <div />
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <Field
-              label="Ciudad origen"
-              value={form.originCity}
-              onChange={(v) => setForm((p) => ({ ...p, originCity: v }))}
-            />
-            <Field
-              label="Dirección origen"
-              value={form.originAddressLine}
-              onChange={(v) => setForm((p) => ({ ...p, originAddressLine: v }))}
-            />
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <Field
-              label="Ciudad destino"
-              value={form.destinationCity}
-              onChange={(v) => setForm((p) => ({ ...p, destinationCity: v }))}
-            />
-            <Field
-              label="Dirección destino"
-              value={form.destinationAddressLine}
-              onChange={(v) => setForm((p) => ({ ...p, destinationAddressLine: v }))}
+            <Select
+              label="Tipo de OT"
+              value={form.workOrderTypeId}
+              onChange={(v) => setForm((p) => ({ ...p, workOrderTypeId: v }))}
+              options={workOrderTypes.map((t) => ({
+                value: t.id,
+                label: `${t.name}${t.active ? "" : " (inactivo)"}`
+              }))}
             />
           </div>
 
-          <button disabled={!canSubmit || loading} style={{ width: 160, padding: 10 }}>
-            {loading ? "Procesando..." : "Crear"}
+          <div style={{ display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>Repuestos</h3>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() =>
+                  setForm((p) => ({
+                    ...p,
+                    items: [...p.items, { sparePartId: "", quantity: 1 }]
+                  }))
+                }
+              >
+                + Agregar
+              </button>
+            </div>
+
+            {form.items.map((item, idx) => (
+              <div
+                key={idx}
+                style={{ display: "grid", gridTemplateColumns: "1fr 140px 120px", gap: 12, alignItems: "end" }}
+              >
+                <Select
+                  label="Repuesto"
+                  value={item.sparePartId}
+                  onChange={(v) =>
+                    setForm((p) => ({
+                      ...p,
+                      items: p.items.map((it, i) => (i === idx ? { ...it, sparePartId: v } : it))
+                    }))
+                  }
+                  options={spareParts.map((p) => ({
+                    value: p.id,
+                    label: `${p.sku} - ${p.name} (stock: ${p.stockQuantity})`
+                  }))}
+                />
+                <NumberField
+                  label="Cantidad"
+                  value={item.quantity}
+                  min={1}
+                  onChange={(v) =>
+                    setForm((p) => ({
+                      ...p,
+                      items: p.items.map((it, i) => (i === idx ? { ...it, quantity: v } : it))
+                    }))
+                  }
+                />
+                <button
+                  type="button"
+                  disabled={loading || form.items.length === 1}
+                  onClick={() => setForm((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))}
+                >
+                  Quitar
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <button disabled={!canSubmit || loading || !token} style={{ width: 180, padding: 10 }}>
+            {loading ? "Procesando..." : "Confirmar OT"}
           </button>
         </form>
       </section>
 
       <section style={{ marginTop: 32 }}>
         <h2>Listado</h2>
-        <button onClick={loadOrders} disabled={loading} style={{ padding: 10 }}>
+        <button onClick={loadWorkOrders} disabled={loading || !token} style={{ padding: 10 }}>
           {loading ? "Cargando..." : "Recargar"}
         </button>
         <div style={{ marginTop: 12, border: "1px solid #ddd", borderRadius: 8, overflow: "hidden" }}>
           <table width="100%" cellPadding="10" style={{ borderCollapse: "collapse" }}>
             <thead style={{ background: "#fafafa" }}>
               <tr>
-                <th align="left">ID</th>
-                <th align="left">Referencia</th>
-                <th align="left">Origen</th>
-                <th align="left">Destino</th>
+                <th align="left">OT</th>
+                <th align="left">Vehículo</th>
+                <th align="left">Tipo</th>
                 <th align="left">Estado</th>
+                <th align="left">Total</th>
+                <th align="left">Creada por</th>
               </tr>
             </thead>
             <tbody>
-              {orders.map((o) => (
+              {workOrders.map((o) => (
                 <tr key={o.id} style={{ borderTop: "1px solid #eee" }}>
-                  <td style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{o.id}</td>
-                  <td>{o.customerReference}</td>
-                  <td>{o.originCity}</td>
-                  <td>{o.destinationCity}</td>
+                  <td style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{o.number}</td>
+                  <td>{o.vehiclePlate}</td>
+                  <td>{o.workOrderTypeName}</td>
                   <td>{o.status}</td>
+                  <td>{String(o.totalCost ?? "")}</td>
+                  <td>{o.createdBy}</td>
                 </tr>
               ))}
-              {orders.length === 0 ? (
+              {workOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: 16, color: "#666" }}>
-                    Sin datos
+                  <td colSpan={6} style={{ padding: 16, color: "#666" }}>
+                    {token ? "Sin datos" : "Autentícate para ver datos"}
                   </td>
                 </tr>
               ) : null}
@@ -246,6 +318,41 @@ function Field({ label, value, onChange }) {
         onChange={(e) => onChange(e.target.value)}
         style={{ padding: 10, borderRadius: 8, border: "1px solid #ccc" }}
       />
+    </label>
+  );
+}
+
+function NumberField({ label, value, onChange, min }) {
+  return (
+    <label style={{ display: "grid", gap: 6 }}>
+      <span style={{ fontSize: 14, color: "#333" }}>{label}</span>
+      <input
+        type="number"
+        min={min}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        style={{ padding: 10, borderRadius: 8, border: "1px solid #ccc" }}
+      />
+    </label>
+  );
+}
+
+function Select({ label, value, onChange, options }) {
+  return (
+    <label style={{ display: "grid", gap: 6 }}>
+      <span style={{ fontSize: 14, color: "#333" }}>{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        style={{ padding: 10, borderRadius: 8, border: "1px solid #ccc" }}
+      >
+        <option value="">Selecciona...</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
     </label>
   );
 }
