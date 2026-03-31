@@ -1,0 +1,29 @@
+server:
+  port: 8080
+
+transfer:
+  persistence:
+    type: INMEMORY
+  security:
+    jwt:
+      issuer: transfer-api
+      ttl-seconds: 3600
+      secret: ${TRANSFER_JWT_SECRET:change-me-please-change-me-please-change-me}
+    demo:
+      username: ${TRANSFER_DEMO_USER:admin}
+      password: ${TRANSFER_DEMO_PASS:admin123}
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:transfer;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driverClassName: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
